@@ -10,6 +10,11 @@
 # Info http://Satellite-Forum.com
 from __future__ import print_function
 
+try:
+    from shlex import quote as shell_quote
+except ImportError:
+    from pipes import quote as shell_quote
+
 # local import
 from . import Utils
 from .Console import Console
@@ -78,11 +83,11 @@ except:
 
 
 # set
-currversion = '10.1-r31'
+currversion = '10.3'
 name_plug = 'Levi45 Addon'
 desc_plug = 'Satellite-Forum.com Addons %s' % currversion
 plugin_path = resolveFilename(SCOPE_PLUGINS, "Extensions/{}".format('Levi45Addons'))
-iconx = 'plugin.png'
+iconx = 'res/images/plugin.png'
 AgentRequest = Utils.RequestAgent()
 '''
 eeppkk = MYIPK.replace('+', '').replace('-', '')
@@ -546,7 +551,9 @@ class AddonPackages(Screen):
         self.folddest = dest + '/' + self.plug
         cmd2 = ""
         if ".deb" in self.plug:
-            cmd2 = "dpkg -i " + self.folddest
+            # APT resolves Depends and invokes dpkg with overwrite enabled.
+            cmd2 = ("apt-get update && apt-get -y -o Dpkg::Options::=--force-overwrite "
+                    "--reinstall install " + shell_quote(self.folddest))
         elif ".ipk" in self.plug:
             cmd2 = "opkg install --force-reinstall --force-overwrite '" + self.folddest + "'"
         elif ".zip" in self.plug:
@@ -555,9 +562,14 @@ class AddonPackages(Screen):
             cmd2 = "tar -xvf '" + self.folddest + "' -C /"
         elif ".bz2" in self.plug and ".gz" in self.plug:
             cmd2 = "tar -xjvf '" + self.folddest + "' -C /"
+        # Download to a new file; never install an old or incomplete download.
+        partial = self.folddest + ".part"
         cmd = (
-            "wget --no-check-certificate -U '%s' -c '%s' -O '%s'; %s > /dev/null" % 
-            (AgentRequest, self.com, self.folddest, cmd2)
+            "rm -f %s && wget --no-check-certificate -U %s %s -O %s "
+            "&& mv -f %s %s && %s" %
+            (shell_quote(partial), shell_quote(AgentRequest),
+             shell_quote(self.com), shell_quote(partial),
+             shell_quote(partial), shell_quote(self.folddest), cmd2)
         )
         title = _("Installing %s\nPlease Wait...") % self.dom
         self.session.open(Console, _(title), [cmd], closeOnSuccess=False)
