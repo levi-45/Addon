@@ -27,7 +27,7 @@ def wgetsts():
     res = os.popen(cmd22).read()
     if 'wget' not in res.lower():
         if os.path.exists("/var/lib/dpkg/status"):
-            cmd23 = 'apt-get update && apt-get install wget'
+            cmd23 = 'apt-get update && apt-get -y install wget'
             os.popen(cmd23)
             wgetsts = True
         else:

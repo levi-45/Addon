@@ -83,7 +83,7 @@ except:
 
 
 # set
-currversion = '10.3'
+currversion = '10.4'
 name_plug = 'Levi45 Addon'
 desc_plug = 'Satellite-Forum.com Addons %s' % currversion
 plugin_path = resolveFilename(SCOPE_PLUGINS, "Extensions/{}".format('Levi45Addons'))
@@ -127,6 +127,51 @@ if sslverify:
             if self.hostname:
                 ClientTLSOptions(self.hostname, ctx)
             return ctx
+
+
+def build_download_cmd(url, dest, user_agent=None):
+    u = shell_quote(url)
+    d = shell_quote(dest)
+    ua = user_agent or "Mozilla/5.0"
+    ua_q = shell_quote(ua)
+    py_code = (
+        "import sys, ssl\n"
+        "try:\n"
+        "    from urllib.request import Request, urlopen\n"
+        "except ImportError:\n"
+        "    from urllib2 import Request, urlopen\n"
+        "req = Request(sys.argv[1], headers={'User-Agent': sys.argv[3]})\n"
+        "ctx = ssl._create_unverified_context() if hasattr(ssl, '_create_unverified_context') else None\n"
+        "r = urlopen(req, timeout=30, context=ctx) if ctx else urlopen(req, timeout=30)\n"
+        "with open(sys.argv[2], 'wb') as f:\n"
+        "    while True:\n"
+        "        chunk = r.read(65536)\n"
+        "        if not chunk:\n"
+        "            break\n"
+        "        f.write(chunk)\n"
+        "r.close()\n"
+        "print('Downloaded: ' + sys.argv[2])\n"
+    )
+    py_q = shell_quote(py_code)
+    return (
+        "(if wget --version 2>&1 | grep -qi 'GNU Wget'; then "
+        "wget --no-check-certificate -U %s %s -O %s; "
+        "elif command -v curl >/dev/null 2>&1; then "
+        "curl -k -L -f -A %s %s -o %s; "
+        "elif command -v python3 >/dev/null 2>&1; then "
+        "python3 -c %s %s %s %s; "
+        "elif command -v python >/dev/null 2>&1; then "
+        "python -c %s %s %s %s; "
+        "else "
+        "wget --no-check-certificate -U %s %s -O %s; "
+        "fi)" % (
+            ua_q, u, d,
+            ua_q, u, d,
+            py_q, u, d, ua_q,
+            py_q, u, d, ua_q,
+            ua_q, u, d,
+        )
+    )
 
 
 def make_request(url):
@@ -382,8 +427,13 @@ class AddonsGroups(Screen):
     def install_update(self, answer=False):
         if answer:
             srtrt = Utils.b64decoder(installer_url)
-            cmd = 'wget -q "--no-check-certificate" ' + str(srtrt) + ' -O - | /bin/sh'
-            # self.session.open(Console, 'Upgrading...', cmdlist=('wget -q "--no-check-certificate" ' + Utils.b64decoder(installer_url) + ' -O - | /bin/sh'), finishedCallback=self.myCallback, closeOnSuccess=False)
+            tmp_installer = '/tmp/levi45_installer.sh'
+            cmd = 'rm -f %s && %s && /bin/sh %s && rm -f %s' % (
+                shell_quote(tmp_installer),
+                build_download_cmd(str(srtrt), tmp_installer, AgentRequest),
+                shell_quote(tmp_installer),
+                shell_quote(tmp_installer),
+            )
             title = _("Upgrading...\nPlease Wait...")
             self.session.open(Console, _(title), [cmd], closeOnSuccess=False)
         else:
@@ -564,11 +614,10 @@ class AddonPackages(Screen):
             cmd2 = "tar -xjvf '" + self.folddest + "' -C /"
         # Download to a new file; never install an old or incomplete download.
         partial = self.folddest + ".part"
+        dl_cmd = build_download_cmd(self.com, partial, AgentRequest)
         cmd = (
-            "rm -f %s && wget --no-check-certificate -U %s %s -O %s "
-            "&& mv -f %s %s && %s" %
-            (shell_quote(partial), shell_quote(AgentRequest),
-             shell_quote(self.com), shell_quote(partial),
+            "rm -f %s && %s && mv -f %s %s && %s" %
+            (shell_quote(partial), dl_cmd,
              shell_quote(partial), shell_quote(self.folddest), cmd2)
         )
         title = _("Installing %s\nPlease Wait...") % self.dom
